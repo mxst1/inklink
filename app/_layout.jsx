@@ -1,12 +1,15 @@
 import { Stack } from "expo-router";
 import { Text, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAuth, AuthProvider } from "../src/lib/AuthProvider";
 
 export default function RootLayout() {
 	return (
-		<AuthProvider>
-			<RootLayoutContent />
-		</AuthProvider>
+		<GestureHandlerRootView style={{ flex: 1 }}>
+			<AuthProvider>
+				<RootLayoutContent />
+			</AuthProvider>
+		</GestureHandlerRootView>
 	);
 }
 
@@ -40,6 +43,7 @@ export default function RootLayout() {
 					<Stack.Screen name="dashboard" />
 					<Stack.Screen name="create" />
 					<Stack.Screen name="canvas" />
+					<Stack.Screen name="join/[code]" />
 					<Stack.Screen name="landing" />
 				</Stack>
 			)}

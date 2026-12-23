@@ -21,6 +21,7 @@ import Animated, {
 import { useLocalSearchParams, router } from "expo-router";
 import { supabase } from "../src/services/supabase/auth.js";
 import { useAuth } from "../src/lib/AuthProvider.js";
+import { safeNext } from "../src/lib/links";
 
 const ROSE = "#E8779A";
 const BG = "#0F0C12";
@@ -31,31 +32,19 @@ const TEXT = "#F0EAF5";
 
 export default function AuthScreen() {
 	const { user, loading } = useAuth();
+	const { mode, next: nextParam } = useLocalSearchParams();
+	const next = safeNext(nextParam);
 
+	// Runs after signing in or up too, since that changes `user`.
 	useEffect(() => {
-		if (loading) return;
-		if (user) {
-			router.replace("/dashboard");
-		}
-	}, [user, loading]);
-
-	if (loading) {
-		return (
-			<View style={{ flex: 1, backgroundColor: BG, alignItems: "center", justifyContent: "center" }}>
-				<Text style={{ color: TEXT, fontSize: 18, fontWeight: "600" }}>
-					Loading...
-				</Text>
-			</View>
-		);
-	}
+		if (!loading && user) router.replace(next);
+	}, [user, loading, next]);
 
 	const insets = useSafeAreaInsets();
 	const { width } = useWindowDimensions();
 
 	const isWeb = Platform.OS === "web";
 	const isWide = width >= 768;
-
-	const { mode } = useLocalSearchParams();
 
 	const startLogin = mode == "login";
 
@@ -69,15 +58,15 @@ export default function AuthScreen() {
 	const sliderX = useSharedValue(startLogin ? 0 : 1.6167);
 
 	const switchMode = () => {
-		const next = !isLogin;
+		const login = !isLogin;
 
-		setIsLogin(next);
+		setIsLogin(login);
 
-		sliderX.value = withTiming(next ? 0 : 1.6167, {
+		sliderX.value = withTiming(login ? 0 : 1.6167, {
 			duration: 350,
 		});
 
-		rotation.value = withTiming(next ? 0 : 180, {
+		rotation.value = withTiming(login ? 0 : 180, {
 			duration: 700,
 		});
 
@@ -85,7 +74,8 @@ export default function AuthScreen() {
 			router.replace({
 				pathname: "/auth",
 				params: {
-					mode: next ? "login" : "signup",
+					mode: login ? "login" : "signup",
+					...(nextParam && { next: nextParam }),
 				},
 			});
 		}, 700);
@@ -137,10 +127,7 @@ export default function AuthScreen() {
 
 		if (error) {
 			alert(error.message);
-			return;
 		}
-
-		router.replace("/dashboard");
 	};
 
 	const signUp = async () => {
@@ -159,25 +146,21 @@ export default function AuthScreen() {
 			return;
 		}
 
-		const userId = data?.user?.id;
-
-		if (!userId) {
-			alert("Signup succeeded but user is missing.");
-			return;
+		// With email confirmation on, Supabase doesn't sign you in yet.
+		if (!data.session) {
+			alert("Account created. Open the link we emailed you, then log in.");
 		}
-
-		const { error: profileError } = await supabase.from("profiles").insert({
-			id: userId,
-			name,
-		});
-
-		if (profileError) {
-			console.log("Profile insert error:", profileError.message);
-		}
-
-		alert("Account created!");
-		router.replace("/dashboard");
 	};
+
+	if (loading) {
+		return (
+			<View style={{ flex: 1, backgroundColor: BG, alignItems: "center", justifyContent: "center" }}>
+				<Text style={{ color: TEXT, fontSize: 18, fontWeight: "600" }}>
+					Loading...
+				</Text>
+			</View>
+		);
+	}
 
 	const loginForm = (
 		<View>
@@ -192,6 +175,9 @@ export default function AuthScreen() {
 					placeholderTextColor={MUTED}
 					value={email}
 					onChangeText={setEmail}
+					autoCapitalize="none"
+					autoComplete="email"
+					keyboardType="email-address"
 				/>
 			</View>
 
@@ -239,6 +225,9 @@ export default function AuthScreen() {
 					placeholderTextColor={MUTED}
 					value={email}
 					onChangeText={setEmail}
+					autoCapitalize="none"
+					autoComplete="email"
+					keyboardType="email-address"
 				/>
 			</View>
 

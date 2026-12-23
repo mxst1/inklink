@@ -10,9 +10,10 @@ import {
 	useWindowDimensions,
 	KeyboardAvoidingView,
 } from "react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "../src/services/supabase/auth";
+import { useAuth } from "../src/lib/AuthProvider";
 
 const ROSE = "#E8779A";
 const ROSE_DARK = "#C45578";
@@ -36,45 +37,41 @@ export default function CreateScreen() {
 	const isWide = width >= 768;
 	const [title, setTitle] = useState("");
 
-	const createDrawing = async (title) => {
-		const {
-			data: { user },
-		} = await supabase.auth.getUser();
+	const { user, loading } = useAuth();
+	const [busy, setBusy] = useState(false);
 
-		if (!user) return;
-		console.log({
-			owner_id: user.id,
-			name: title,
-		});
-
-		const { data: drawing, error: drawingError } = await supabase
-			.from("drawings")
-			.insert({
-				owner_id: user.id,
-				name: title,
-			})
-			.select()
-			.single();
-
-		if (drawingError) {
-			console.log(JSON.stringify(drawingError, null, 2));
-			return;
-		}
-
-		const { error: participantError } = await supabase
-			.from("drawing_participants")
-			.insert({
-				drawing_id: drawing.id,
-				user_id: user.id,
-				role: "owner",
+	useEffect(() => {
+		if (!loading && !user) {
+			router.replace({
+				pathname: "/auth",
+				params: { mode: "signup", next: "/create" },
 			});
+		}
+	}, [user, loading]);
 
-		if (participantError) {
-			console.error("Participant creation failed:", participantError);
+	const createDrawing = async () => {
+		if (busy || !user) return;
+		setBusy(true);
+		const { data: drawing, error } = await supabase
+			.from("drawings")
+			.insert({ owner_id: user.id, name: title.trim() || "Untitled drawing" })
+			.select("id")
+			.single();
+		if (drawing) {
+			const { error: participantError } = await supabase
+				.from("drawing_participants")
+				.insert({ drawing_id: drawing.id, user_id: user.id, role: "owner" });
+			// Owners can use their canvas either way, so don't stop here.
+			if (participantError) console.error("Adding the owner failed:", participantError.message);
+		}
+		setBusy(false);
+
+		if (error) {
+			console.error("Creating a drawing failed:", error.message);
+			alert("The canvas wasn't created. Check your connection and try again.");
 			return;
 		}
-
-		router.push(`/canvas?id=${drawing.id}`);
+		router.replace(`/canvas?id=${drawing.id}`);
 	};
 
 	const inner = (
@@ -93,8 +90,7 @@ export default function CreateScreen() {
 			<View style={styles.heading}>
 				<Text style={styles.title}>New canvas</Text>
 				<Text style={styles.subtitle}>
-					Give it a name, then share the link with whoever you want to draw
-					with.
+					Give it a name, then press Share on the canvas to invite people.
 				</Text>
 			</View>
 
@@ -147,9 +143,10 @@ export default function CreateScreen() {
 						styles.btnPrimary,
 						pressed && styles.pressed,
 					]}
-					onPress={() => createDrawing(title)}
+					onPress={createDrawing}
+					disabled={busy}
 				>
-					<Text style={styles.btnPrimaryText}>Create & get link →</Text>
+					<Text style={styles.btnPrimaryText}>{busy ? "Creating…" : "Create canvas"}</Text>
 				</Pressable>
 			</View>
 		</View>
