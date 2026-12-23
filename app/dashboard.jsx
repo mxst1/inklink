@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
 	View,
 	Text,
@@ -8,7 +8,7 @@ import {
 	useWindowDimensions,
 	Platform,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { supabase } from "../src/services/supabase/auth";
 import { useAuth } from "../src/lib/AuthProvider";
 
@@ -32,17 +32,6 @@ export default function DashboardScreen() {
 		}
 	}, [user, userLoading]);
 
-	if (userLoading) {
-		return (
-			<View style={{ flex: 1, backgroundColor: BG, alignItems: "center", justifyContent: "center" }}>
-				<Text style={{ color: TEXT, fontSize: 18, fontWeight: "600" }}>
-					Loading...
-				</Text>
-			</View>
-		);
-	}
-
-	// Replace with Supabase data later
 	const [drawings, setDrawings] = useState([]);
 	const [loading, setLoading] = useState(true);
 
@@ -89,9 +78,21 @@ export default function DashboardScreen() {
 		}
 	};
 
-	useEffect(() => {
-		loadDrawings();
-	}, []);
+	useFocusEffect(
+		useCallback(() => {
+			loadDrawings();
+		}, []),
+	);
+
+	if (userLoading) {
+		return (
+			<View style={{ flex: 1, backgroundColor: BG, alignItems: "center", justifyContent: "center" }}>
+				<Text style={{ color: TEXT, fontSize: 18, fontWeight: "600" }}>
+					Loading...
+				</Text>
+			</View>
+		);
+	}
 
 	const DrawingCard = ({ drawing }) => {
 		const [hovered, setHovered] = useState(false);
