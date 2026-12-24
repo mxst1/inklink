@@ -1,7 +1,9 @@
-// Everyone draws on the same 1200 x 1200 canvas, scaled to fit their screen,
-// so a line lands in the same place on a phone and a laptop.
+// Everyone shares the same coordinates, so a line lands in the same place on a
+// phone and a laptop. A new drawing opens on this square, and goes on forever.
 export const CANVAS = 1200;
 export const PAPER = "#F5F0FF";
+// The eraser is a stroke in the color of the paper. No marker has this color.
+export const isEraser = (s) => s.color === PAPER;
 // In the app, points are flat: [x, y, x, y, ...]. This is the most one stroke can have.
 export const MAX_NUMBERS = 4000;
 
@@ -44,7 +46,7 @@ export function isStroke(s) {
 		typeof s?.id === "string" &&
 		/^#[0-9a-f]{6}$/i.test(s.color) &&
 		s.width > 0 &&
-		s.width <= 100 &&
+		s.width <= 10000 &&
 		isPoints(s.points)
 	);
 }
@@ -71,20 +73,43 @@ export function tracePath(path, points) {
 	path.lineTo(points[points.length - 2] + 0.01, points[points.length - 1]);
 }
 
+const boxes = new WeakMap();
+
+/** The rectangle a stroke covers, including its thickness. */
+export function strokeBox(s) {
+	let box = boxes.get(s);
+	if (!box) {
+		box = { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
+		for (let i = 0; i < s.points.length; i += 2) {
+			box.x1 = Math.min(box.x1, s.points[i]);
+			box.x2 = Math.max(box.x2, s.points[i]);
+			box.y1 = Math.min(box.y1, s.points[i + 1]);
+			box.y2 = Math.max(box.y2, s.points[i + 1]);
+		}
+		const half = s.width / 2;
+		box = { x1: box.x1 - half, y1: box.y1 - half, x2: box.x2 + half, y2: box.y2 + half };
+		boxes.set(s, box);
+	}
+	return box;
+}
+
+/** The rectangle around everything drawn, or null. Eraser marks don't count. */
+export function contentBox(strokes) {
+	let all = null;
+	for (const s of strokes) {
+		if (isEraser(s)) continue;
+		const b = strokeBox(s);
+		all = all
+			? { x1: Math.min(all.x1, b.x1), y1: Math.min(all.y1, b.y1), x2: Math.max(all.x2, b.x2), y2: Math.max(all.y2, b.y2) }
+			: b;
+	}
+	return all;
+}
+
 /** Scale and offset that make a drawing fill a preview, whatever its size. */
 export function fit(strokes, width, height) {
-	let [x1, y1, x2, y2] = [CANVAS, CANVAS, 0, 0];
-	for (const s of strokes)
-		for (let i = 0; i < s.points.length; i += 2) {
-			x1 = Math.min(x1, s.points[i]);
-			x2 = Math.max(x2, s.points[i]);
-			y1 = Math.min(y1, s.points[i + 1]);
-			y2 = Math.max(y2, s.points[i + 1]);
-		}
-	// Lines can run off the edge of the paper, but only the paper is shown.
-	[x1, y1, x2, y2] = [x1, y1, x2, y2].map((n) => Math.min(CANVAS, Math.max(0, n)));
-	const room = 50;
+	const { x1, y1, x2, y2 } = contentBox(strokes) ?? { x1: 0, y1: 0, x2: CANVAS, y2: CANVAS };
 	// A lone dot shouldn't be blown up to fill the whole card.
-	const scale = Math.min(width / Math.max(300, x2 - x1 + room * 2), height / Math.max(300, y2 - y1 + room * 2));
+	const scale = Math.min(width / Math.max(300, (x2 - x1) * 1.12), height / Math.max(300, (y2 - y1) * 1.12));
 	return { scale, x: width / 2 - ((x1 + x2) / 2) * scale, y: height / 2 - ((y1 + y2) / 2) * scale };
 }

@@ -13,7 +13,7 @@ import { supabase } from "../src/services/supabase/auth";
 import { BOLD, DESK, FAINT, FONT, INK, MARKERS, PAPER } from "../src/theme";
 
 const WEB    = Platform.OS === "web";
-const SIZES  = [4, 10, 22]; // on the 1200 x 1200 canvas
+const SIZES  = [4, 10, 22]; // at the zoom a drawing opens at
 const STATUS = { loading: "Loading…", saving: "Saving…", saved: "Saved", offline: "Not connected. Retrying…" };
 const KEYS   = ["1 to 6: markers", "E: eraser", "[ and ]: line thickness", "Ctrl+Z: undo", "Space and drag: move around"];
 
@@ -35,6 +35,7 @@ export default function CanvasScreen() {
   const [linkError, setLinkError] = useState(false);
   const [menu, setMenu]           = useState(false);
   const [news, setNews]           = useState(null);
+  const [goTo, setGoTo]           = useState(null);
 
   const isOwner = !!drawing && user?.id === drawing.owner_id;
   const friends = people.filter((p) => p.id !== user?.id);
@@ -87,6 +88,12 @@ export default function CanvasScreen() {
     window.addEventListener("keydown", press);
     return () => window.removeEventListener("keydown", press);
   }, []);
+
+  // Jump to where a friend is drawing, or last drew.
+  const findFriend = (friend) => {
+    const last = [...strokes, ...live].findLast((s) => s.user_id === friend);
+    if (last) setGoTo({ stroke: last });
+  };
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/dashboard"));
 
@@ -168,9 +175,15 @@ export default function CanvasScreen() {
         </View>
         <View style={styles.people}>
           {friends.slice(0, 3).map((p) => (
-            <View key={p.id} style={{ marginLeft: -8 }}>
-              <Person id={p.id} name={p.name} size={34} />
-            </View>
+            <Pressable
+              key={p.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Go to ${p.name}`}
+              onPress={() => findFriend(p.id)}
+              style={{ marginLeft: -8 }}
+            >
+              <Person id={p.id} name={p.name} size={34} label={false} />
+            </Pressable>
           ))}
           {friends.length > 3 && <Text style={styles.more}>+{friends.length - 3}</Text>}
         </View>
@@ -195,7 +208,9 @@ export default function CanvasScreen() {
             {...size}
             strokes={strokes}
             live={live}
-            isEraser={isEraser}
+            eraser={isEraser}
+            ready={status !== "loading"}
+            goTo={goTo}
             pen={{
               color: isEraser ? PAPER : color,
               width: SIZES[sizeIdx] * (isEraser ? 2.5 : 1),

@@ -48,7 +48,7 @@ export default function Landing() {
 					zoom={false}
 					strokes={strokes}
 					live={live}
-					isEraser={eraser}
+					eraser={eraser}
 					pen={{
 						color: eraser ? PAPER : color,
 						width: SIZES[size] * (eraser ? 2.5 : 1),

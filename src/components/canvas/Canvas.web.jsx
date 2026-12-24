@@ -1,13 +1,39 @@
 import { useEffect, useRef, useState } from "react";
-import { CANVAS, PAPER, tracePath } from "../../lib/strokes.mjs";
+import { PAPER, isEraser, strokeBox, tracePath } from "../../lib/strokes.mjs";
 import { usePen } from "../../lib/usePen";
+import { dotGap } from "../../lib/view.mjs";
 
-function paint(ctx, stroke) {
+function paint(ctx, stroke, scale) {
 	ctx.beginPath();
+	// Erasing removes ink and leaves the paper's dots alone.
+	ctx.globalCompositeOperation = isEraser(stroke) ? "destination-out" : "source-over";
 	ctx.strokeStyle = stroke.color;
-	ctx.lineWidth = stroke.width;
+	// Zoomed far out, thin lines would fade away. Keep them at least a pixel wide.
+	ctx.lineWidth = isEraser(stroke) ? stroke.width : Math.max(stroke.width, 1 / scale);
 	tracePath(ctx, stroke.points);
 	ctx.stroke();
+}
+
+// Paper goes in last, behind the ink.
+function paintPaper(ctx, view, w, h, dpr, dots) {
+	ctx.globalCompositeOperation = "destination-over";
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	if (dots) {
+		const gap = dotGap(view.scale) * view.scale;
+		ctx.fillStyle = "#D5C9EA";
+		for (let x = ((view.x % gap) + gap) % gap; x < w; x += gap)
+			for (let y = ((view.y % gap) + gap) % gap; y < h; y += gap) ctx.fillRect(x - 1, y - 1, 2, 2);
+	}
+	ctx.fillStyle = PAPER;
+	ctx.fillRect(0, 0, w, h);
+	ctx.globalCompositeOperation = "source-over";
+}
+
+function wipe(ctx, canvas) {
+	ctx.save();
+	ctx.setTransform(1, 0, 0, 1, 0, 0);
+	ctx.clearRect(0, 0, canvas.width, canvas.height);
+	ctx.restore();
 }
 
 // Big drawings are redrawn sharply once zooming stops. Until then the last picture is stretched.
@@ -21,7 +47,7 @@ function useSharpView(view, heavy) {
 	return heavy ? sharp : view;
 }
 
-export default function Canvas({ width: w, height: h, view, onMove, strokes, live, isEraser, pen }) {
+export default function Canvas({ width: w, height: h, view, onMove, strokes, live, eraser, pen }) {
 	const canvasRef = useRef(null);
 	const layerRef = useRef(null); // finished strokes, kept so each frame only draws what moved
 	const { active, start, move, end, cancel } = usePen({ view, ...pen });
@@ -48,8 +74,15 @@ export default function Canvas({ width: w, height: h, view, onMove, strokes, liv
 		const ctx = prepare(layer, sharp);
 		const old = layer.drawn ?? [];
 		const added = layer.drawn && layer.view === sharp && old.every((s, i) => s === strokes[i]);
-		if (!added) ctx.clearRect(-1e5, -1e5, 2e5, 2e5);
-		strokes.slice(added ? old.length : 0).forEach((s) => paint(ctx, s));
+		if (!added) wipe(ctx, layer);
+		// Skip what's off the screen, or too small to see.
+		const seen = (s) => {
+			const b = strokeBox(s);
+			const [x1, y1] = [b.x1 * sharp.scale + sharp.x, b.y1 * sharp.scale + sharp.y];
+			const [x2, y2] = [b.x2 * sharp.scale + sharp.x, b.y2 * sharp.scale + sharp.y];
+			return x2 > 0 && y2 > 0 && x1 < w && y1 < h && Math.max(x2 - x1, y2 - y1) > 0.3;
+		};
+		strokes.slice(added ? old.length : 0).filter(seen).forEach((s) => paint(ctx, s, sharp.scale));
 		layer.drawn = strokes;
 		layer.view = sharp;
 	}, [strokes, sharp, w, h, dpr]);
@@ -57,18 +90,12 @@ export default function Canvas({ width: w, height: h, view, onMove, strokes, liv
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		const ctx = prepare(canvas, view);
-		ctx.clearRect(-1e5, -1e5, 2e5, 2e5);
-		ctx.save();
-		ctx.beginPath();
-		ctx.rect(0, 0, CANVAS, CANVAS);
-		ctx.clip();
-		ctx.fillStyle = PAPER;
-		ctx.fillRect(0, 0, CANVAS, CANVAS);
+		wipe(ctx, canvas);
 		// The layer was drawn for `sharp`. Put it where `view` says it belongs.
 		ctx.drawImage(layerRef.current, -sharp.x / sharp.scale, -sharp.y / sharp.scale, w / sharp.scale, h / sharp.scale);
-		live.forEach((s) => paint(ctx, s));
-		if (active) paint(ctx, active);
-		ctx.restore();
+		live.forEach((s) => paint(ctx, s, view.scale));
+		if (active) paint(ctx, active, view.scale);
+		paintPaper(ctx, view, w, h, dpr, !!onMove);
 	}, [strokes, live, active, view, sharp, w, h, dpr]);
 
 	// ── Input. One finger or the mouse draws, two fingers move and zoom. ──
@@ -93,7 +120,7 @@ export default function Canvas({ width: w, height: h, view, onMove, strokes, liv
 		hand.fingers.set(e.pointerId, p);
 		if (hand.fingers.size === 1) {
 			hand.grab = null;
-			if (e.button !== 1 && !hand.space && start(p.x, p.y)) return;
+			if (e.button !== 1 && !hand.space) return start(p.x, p.y);
 		} else if (hand.fingers.size === 2) cancel();
 		else return;
 		if (onMove) hand.grab = { view, grip: grip() };
@@ -153,7 +180,7 @@ export default function Canvas({ width: w, height: h, view, onMove, strokes, liv
 		<canvas
 			ref={canvasRef}
 			aria-label="Drawing canvas"
-			className={isEraser ? "eraser" : "pen"}
+			className={eraser ? "eraser" : "pen"}
 			style={{ display: "block", width: w, height: h, touchAction: "none" }}
 			onPointerDown={down}
 			onPointerMove={drag}

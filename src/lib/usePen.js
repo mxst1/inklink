@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { MAX_NUMBERS, farEnough } from "./strokes.mjs";
-import { onPaper, toPaper } from "./view.mjs";
+import { toPaper } from "./view.mjs";
 
 /** Turns finger, pen or mouse movement into strokes. Shared by web and phone. */
 export function usePen({ view, color, width, newId, onDraw, onFinish, onCancel }) {
@@ -11,12 +11,8 @@ export function usePen({ view, color, width, newId, onDraw, onFinish, onCancel }
 		stroke.current = next;
 		setActive(next);
 	};
-	// Returns false if that spot isn't on the paper.
 	const start = (x, y) => {
-		const point = toPaper(view, x, y);
-		if (!onPaper(point)) return false;
-		show({ id: newId(), color, width, points: point });
-		return true;
+		show({ id: newId(), color, width, points: toPaper(view, x, y) });
 	};
 	const move = (x, y) => {
 		const now = stroke.current;

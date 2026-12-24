@@ -35,10 +35,10 @@ export function Field({ label, style, ...input }) {
 	);
 }
 
-export function Person({ id, name, size = 30 }) {
+export function Person({ id, name, size = 30, label = true }) {
 	return (
 		<View
-			accessibilityLabel={name}
+			accessibilityLabel={label ? name : undefined}
 			style={{
 				width: size,
 				height: size,

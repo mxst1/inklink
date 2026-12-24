@@ -16,7 +16,7 @@ export default function Preview({ strokes, width, height }) {
 		for (const s of strokes) {
 			ctx.beginPath();
 			ctx.strokeStyle = s.color;
-			ctx.lineWidth = s.width;
+			ctx.lineWidth = Math.max(s.width, 1 / scale); // still visible when shrunk
 			tracePath(ctx, s.points);
 			ctx.stroke();
 		}

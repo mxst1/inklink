@@ -1,15 +1,22 @@
-import { CANVAS, PAPER, tracePath } from "./strokes.mjs";
+import { PAPER, tracePath } from "./strokes.mjs";
+import { homeBox } from "./view.mjs";
+
+const LARGEST = 4000; // pixels. Phones refuse much bigger pictures.
 
 export const canSaveImage = true;
 
 /** Downloads the whole drawing as a PNG, whatever you're zoomed in on. */
 export function saveImage(strokes, name) {
 	const canvas = document.createElement("canvas");
-	canvas.width = canvas.height = CANVAS * 2;
+	const { x1, y1, x2, y2 } = homeBox(strokes);
+	const scale = Math.min(2, LARGEST / Math.max(x2 - x1, y2 - y1));
+	canvas.width = Math.round((x2 - x1) * scale);
+	canvas.height = Math.round((y2 - y1) * scale);
 	const ctx = canvas.getContext("2d");
-	ctx.scale(2, 2);
 	ctx.fillStyle = PAPER;
-	ctx.fillRect(0, 0, CANVAS, CANVAS);
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	ctx.scale(scale, scale);
+	ctx.translate(-x1, -y1);
 	ctx.lineCap = ctx.lineJoin = "round";
 	for (const s of strokes) {
 		ctx.beginPath();
