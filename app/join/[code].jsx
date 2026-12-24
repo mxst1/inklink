@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { Message } from "../../src/components/ui";
 import { useAuth } from "../../src/lib/AuthProvider";
 import { supabase } from "../../src/services/supabase/auth";
 
@@ -38,33 +38,10 @@ export default function JoinScreen() {
 		};
 	}, [code, userId, loading]);
 
+	if (!problem) return <Message>Joining the drawing…</Message>;
 	return (
-		<View style={styles.root}>
-			<Text style={styles.text}>{problem ?? "Joining canvas…"}</Text>
-			{problem && (
-				<Pressable style={styles.button} onPress={() => router.replace("/dashboard")}>
-					<Text style={styles.buttonText}>Go to your canvases</Text>
-				</Pressable>
-			)}
-		</View>
+		<Message action="Go to your drawings" onPress={() => router.replace("/dashboard")}>
+			{problem}
+		</Message>
 	);
 }
-
-const styles = StyleSheet.create({
-	root: {
-		flex: 1,
-		backgroundColor: "#0F0C12",
-		alignItems: "center",
-		justifyContent: "center",
-		gap: 20,
-		padding: 24,
-	},
-	text: { color: "#F0EAF5", fontSize: 18, textAlign: "center" },
-	button: {
-		backgroundColor: "#E8779A",
-		borderRadius: 12,
-		paddingHorizontal: 20,
-		paddingVertical: 14,
-	},
-	buttonText: { color: "#1A0A11", fontWeight: "700" },
-});

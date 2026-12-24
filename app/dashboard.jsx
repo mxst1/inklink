@@ -1,375 +1,165 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-	View,
-	Text,
-	Pressable,
-	StyleSheet,
-	FlatList,
-	useWindowDimensions,
-	Platform,
-} from "react-native";
+import { Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { supabase } from "../src/services/supabase/auth";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Preview from "../src/components/canvas/Preview";
+import { Button, Logo, Message, Person } from "../src/components/ui";
 import { useAuth } from "../src/lib/AuthProvider";
+import { fromRow } from "../src/lib/strokes.mjs";
+import { supabase } from "../src/services/supabase/auth";
+import { BOLD, DESK, DESK_DARK, FONT, INK, PAPER } from "../src/theme";
 
-const ROSE = "#E8779A";
-const BG = "#0F0C12";
-const SURFACE = "#1A1620";
-const BORDER = "#2A2232";
-const MUTED = "#7A6880";
-const TEXT = "#F0EAF5";
+function when(date) {
+	const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000);
+	if (days <= 0) return "Today";
+	if (days === 1) return "Yesterday";
+	return new Date(date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 export default function DashboardScreen() {
+	const insets = useSafeAreaInsets();
 	const { width } = useWindowDimensions();
-
-	const columns = width > 1400 ? 4 : width > 1000 ? 3 : width > 650 ? 2 : 1;
 	const { user, loading: userLoading } = useAuth();
+	const userId = user?.id;
+
+	const [drawings, setDrawings] = useState(null);
+	const [previews, setPreviews] = useState({});
+	const [failed, setFailed] = useState(false);
+	const [refreshing, setRefreshing] = useState(false);
 
 	useEffect(() => {
-		if (userLoading) return;
-		if (!user) {
-			router.replace("/auth");
-		}
+		if (!userLoading && !user) router.replace("/auth?mode=login");
 	}, [user, userLoading]);
 
-	const [drawings, setDrawings] = useState([]);
-	const [loading, setLoading] = useState(true);
-
-	const loadDrawings = async () => {
-		try {
-			setLoading(true);
-
-			const {
-				data: { user },
-			} = await supabase.auth.getUser();
-
-			if (!user) {
-				setLoading(false);
-				return;
-			}
-
-			const { data, error } = await supabase
-				.from("drawings")
-				.select(
-					`
-		*,
-		participants:drawing_participants (
-			user_id,
-			role
-		)
-	`,
-				)
-				.order("updated_at", {
-					ascending: false,
-				});
-
-			if (error) {
-				console.error(error);
-				setLoading(false);
-				return;
-			}
-
-			setDrawings(data ?? []);
-			setLoading(false);
-		} catch (err) {
-			console.error("Failed to load drawings:", err);
-		} finally {
-			setLoading(false);
-		}
-	};
+	const load = useCallback(async () => {
+		if (!userId) return;
+		const { data, error } = await supabase
+			.from("drawings")
+			.select("id, name, owner_id, updated_at, participants:drawing_participants (user_id)")
+			.order("updated_at", { ascending: false });
+		setFailed(!!error);
+		if (error) return console.error("Loading drawings failed:", error.message);
+		setDrawings(data);
+		// Each preview appears as soon as it's ready.
+		data.slice(0, 24).forEach(async (d) => {
+			const { data: rows } = await supabase
+				.from("strokes")
+				.select("id, user_id, points, color, stroke_width")
+				.eq("drawing_id", d.id)
+				.order("seq")
+				.range(0, 399);
+			if (rows) setPreviews((all) => ({ ...all, [d.id]: rows.map(fromRow) }));
+		});
+	}, [userId]);
 
 	useFocusEffect(
 		useCallback(() => {
-			loadDrawings();
-		}, []),
+			load();
+		}, [load]),
 	);
 
-	if (userLoading) {
-		return (
-			<View style={{ flex: 1, backgroundColor: BG, alignItems: "center", justifyContent: "center" }}>
-				<Text style={{ color: TEXT, fontSize: 18, fontWeight: "600" }}>
-					Loading...
-				</Text>
-			</View>
-		);
-	}
-
-	const DrawingCard = ({ drawing }) => {
-		const [hovered, setHovered] = useState(false);
-
-		return (
-			<Pressable
-				style={styles.card}
-				onPress={() => router.push(`/canvas?id=${drawing.id}`)}
-				onHoverIn={() => setHovered(true)}
-				onHoverOut={() => setHovered(false)}
-			>
-				<View style={styles.thumbnail} />
-
-				<View style={styles.cardContent}>
-					<Text style={styles.cardTitle}>{drawing.name}</Text>
-
-					<Text style={styles.cardTime}>
-						Edited: {new Date(drawing.updated_at).toLocaleDateString()}
-					</Text>
-
-					<View style={styles.participantRow}>
-						<Pressable style={styles.participantBadge}>
-							<Text style={styles.participantText}>
-								👥 {drawing.participants.length}
-							</Text>
-						</Pressable>
-
-						{Platform.OS === "web" && hovered && (
-							<View style={styles.tooltip}>
-								{drawing.participants.map((person) => (
-									<Text key={person.user_id} style={styles.tooltipText}>
-										{person.user_id}
-									</Text>
-								))}
-							</View>
-						)}
-					</View>
-				</View>
-			</Pressable>
-		);
+	const signOut = () => {
+		const go = async () => {
+			await supabase.auth.signOut();
+			router.replace("/");
+		};
+		if (Platform.OS === "web") {
+			if (window.confirm("Sign out of InkLink?")) go();
+		} else {
+			Alert.alert("Sign out of InkLink?", undefined, [
+				{ text: "Cancel", style: "cancel" },
+				{ text: "Sign out", onPress: go },
+			]);
+		}
 	};
 
-	const EmptyState = () => (
-		<View style={styles.emptyState}>
-			<Text style={styles.emptyIcon}>🎨</Text>
+	if (failed && !drawings) {
+		return (
+			<Message action="Try again" onPress={load}>
+				Your drawings didn't load. Check your connection.
+			</Message>
+		);
+	}
+	if (userLoading || !drawings) return <Message>Loading…</Message>;
 
-			<Text style={styles.emptyTitle}>Create your first drawing</Text>
-
-			<Text style={styles.emptyText}>
-				Start a shared canvas and invite your friends.
-			</Text>
-
-			<Pressable
-				style={styles.primaryButton}
-				onPress={() => router.push("/create")}
-			>
-				<Text style={styles.primaryButtonText}>New Drawing</Text>
-			</Pressable>
-		</View>
-	);
+	const page = Math.min(width, 1160) - 32;
+	const columns = page > 900 ? 4 : page > 640 ? 3 : 2;
+	const gap = page > 640 ? 28 : 16;
+	const w = Math.floor((page - gap * (columns - 1)) / columns);
+	const paper = { width: w, height: Math.round(w * 0.8) };
+	const name = user?.user_metadata?.name || user?.email;
 
 	return (
-		<View style={styles.root}>
-			<View style={styles.nav}>
-				<Text style={styles.logo}>InkLink</Text>
+		<ScrollView
+			style={{ backgroundColor: DESK }}
+			contentContainerStyle={[styles.page, { width: page + 32, paddingTop: insets.top + 18, paddingBottom: insets.bottom + 40 }]}
+			refreshControl={
+				<RefreshControl
+					refreshing={refreshing}
+					onRefresh={async () => {
+						setRefreshing(true);
+						await load();
+						setRefreshing(false);
+					}}
+				/>
+			}
+		>
+			<View style={styles.top}>
+				<Logo />
+				<Pressable accessibilityRole="button" accessibilityLabel="Sign out" onPress={signOut} hitSlop={8}>
+					<Person id={userId} name={name} size={42} />
+				</Pressable>
+			</View>
 
-				<View style={styles.navRight}>
+			<Text style={styles.heading}>{drawings.length ? "Your drawings" : "Create your first drawing"}</Text>
+
+			<View style={[styles.grid, { gap }]}>
+				<Pressable
+					accessibilityRole="button"
+					onPress={() => router.push("/create")}
+					style={({ pressed, hovered }) => [{ width: w }, hovered && styles.lift, pressed && { opacity: 0.6 }]}
+				>
+					<View style={[styles.blank, paper]}>
+						<View style={styles.plus} />
+						<View style={[styles.plus, { transform: [{ rotate: "90deg" }], marginTop: -8 }]} />
+					</View>
+					<Text style={styles.name}>New drawing</Text>
+				</Pressable>
+
+				{drawings.map((d) => (
 					<Pressable
-						style={styles.newButton}
-						onPress={() => router.push("/create")}
+						key={d.id}
+						accessibilityRole="button"
+						onPress={() => router.push(`/canvas?id=${d.id}`)}
+						style={({ pressed, hovered }) => [{ width: w }, hovered && styles.lift, pressed && { opacity: 0.6 }]}
 					>
-						<Text style={styles.newButtonText}>+ New</Text>
+						<View style={[styles.paper, paper]}>
+							<Preview strokes={previews[d.id] ?? []} {...paper} />
+						</View>
+						<Text style={styles.name} numberOfLines={1}>
+							{d.name || "Untitled drawing"}
+						</Text>
+						<Text style={styles.meta} numberOfLines={1}>
+							{when(d.updated_at)}
+							{d.owner_id !== userId ? ", shared with you" : d.participants.length > 1 ? `, ${d.participants.length} people` : ""}
+						</Text>
 					</Pressable>
-
-					<Pressable style={styles.avatar}>
-						<Text style={styles.avatarText}>K</Text>
-					</Pressable>
-				</View>
+				))}
 			</View>
-
-			<View style={styles.content}>
-				{drawings.length === 0 ? (
-					<EmptyState />
-				) : (
-					<FlatList
-						data={drawings}
-						key={columns}
-						numColumns={columns}
-						contentContainerStyle={styles.grid}
-						columnWrapperStyle={columns > 1 ? styles.columnWrapper : undefined}
-						keyExtractor={(item) => item.id}
-						renderItem={({ item }) => <DrawingCard drawing={item} />}
-					/>
-				)}
-			</View>
-		</View>
+			{failed && <Button title="Couldn't refresh. Try again" kind="outline" onPress={load} style={{ marginTop: 28 }} />}
+		</ScrollView>
 	);
 }
 
 const styles = StyleSheet.create({
-	root: {
-		flex: 1,
-		backgroundColor: BG,
-	},
-
-	nav: {
-		height: 82,
-		backgroundColor: SURFACE,
-		borderBottomWidth: 1,
-		borderBottomColor: BORDER,
-		paddingHorizontal: 32,
-		flexDirection: "row",
-		alignItems: "center",
-		justifyContent: "space-between",
-	},
-
-	logo: {
-		color: TEXT,
-		fontSize: 32,
-		fontWeight: "800",
-	},
-
-	navRight: {
-		flexDirection: "row",
-		alignItems: "center",
-		gap: 16,
-	},
-
-	newButton: {
-		backgroundColor: ROSE,
-		paddingHorizontal: 20,
-		paddingVertical: 12,
-		borderRadius: 12,
-	},
-
-	newButtonText: {
-		color: "#fff",
-		fontWeight: "700",
-		fontSize: 15,
-	},
-
-	avatar: {
-		width: 46,
-		height: 46,
-		borderRadius: 23,
-		backgroundColor: "#241D2C",
-		borderWidth: 1,
-		borderColor: BORDER,
-		alignItems: "center",
-		justifyContent: "center",
-	},
-
-	avatarText: {
-		color: TEXT,
-		fontWeight: "700",
-		fontSize: 18,
-	},
-
-	content: {
-		flex: 1,
-		padding: 32,
-	},
-
-	grid: {
-		paddingBottom: 40,
-	},
-
-	columnWrapper: {
-		gap: 24,
-		marginBottom: 24,
-	},
-
-	card: {
-		flex: 1,
-		backgroundColor: SURFACE,
-		borderRadius: 18,
-		borderWidth: 1,
-		borderColor: BORDER,
-		overflow: "hidden",
-		maxWidth: 420,
-	},
-
-	thumbnail: {
-		height: 180,
-		backgroundColor: "#241D2C",
-	},
-
-	cardContent: {
-		padding: 16,
-	},
-
-	cardTitle: {
-		color: TEXT,
-		fontSize: 18,
-		fontWeight: "700",
-	},
-
-	cardTime: {
-		color: MUTED,
-		fontSize: 13,
-		marginTop: 4,
-	},
-
-	participantRow: {
-		marginTop: 14,
-		alignSelf: "flex-start",
-		position: "relative",
-	},
-
-	participantBadge: {
-		backgroundColor: BG,
-		borderWidth: 1,
-		borderColor: BORDER,
-		paddingHorizontal: 10,
-		paddingVertical: 6,
-		borderRadius: 20,
-	},
-
-	participantText: {
-		color: TEXT,
-		fontSize: 12,
-		fontWeight: "600",
-	},
-
-	tooltip: {
-		position: "absolute",
-		top: 40,
-		left: 0,
-		backgroundColor: SURFACE,
-		borderWidth: 1,
-		borderColor: BORDER,
-		borderRadius: 10,
-		padding: 10,
-		minWidth: 120,
-		zIndex: 999,
-	},
-
-	tooltipText: {
-		color: TEXT,
-		marginBottom: 4,
-	},
-
-	emptyState: {
-		flex: 1,
-		alignItems: "center",
-		justifyContent: "center",
-	},
-
-	emptyIcon: {
-		fontSize: 60,
-		marginBottom: 12,
-	},
-
-	emptyTitle: {
-		color: TEXT,
-		fontSize: 30,
-		fontWeight: "800",
-		marginBottom: 8,
-	},
-
-	emptyText: {
-		color: MUTED,
-		fontSize: 16,
-		marginBottom: 24,
-		textAlign: "center",
-	},
-
-	primaryButton: {
-		backgroundColor: ROSE,
-		paddingHorizontal: 24,
-		paddingVertical: 14,
-		borderRadius: 12,
-	},
-
-	primaryButtonText: {
-		color: "#fff",
-		fontSize: 16,
-		fontWeight: "700",
-	},
+	page: { alignSelf: "center", paddingHorizontal: 16 },
+	top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+	heading: { fontFamily: BOLD, fontSize: 34, lineHeight: 42, color: INK, marginTop: 30, marginBottom: 20 },
+	grid: { flexDirection: "row", flexWrap: "wrap" },
+	paper: { backgroundColor: PAPER, borderRadius: 6, overflow: "hidden" },
+	blank: { borderRadius: 6, backgroundColor: DESK_DARK, alignItems: "center", justifyContent: "center" },
+	plus: { width: 52, height: 8, borderRadius: 4, backgroundColor: PAPER },
+	lift: { transform: [{ translateY: -5 }] },
+	name: { fontFamily: BOLD, fontSize: 17, lineHeight: 24, color: INK, marginTop: 9 },
+	meta: { fontFamily: FONT, fontSize: 14, lineHeight: 20, color: INK },
 });

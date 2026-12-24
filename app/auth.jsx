@@ -1,17 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link } from "expo-router";
-import {
-	View,
-	Text,
-	TextInput,
-	Pressable,
-	StyleSheet,
-	KeyboardAvoidingView,
-	Platform,
-	StatusBar,
-	useWindowDimensions,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, {
 	useSharedValue,
 	useAnimatedStyle,
@@ -19,16 +7,12 @@ import Animated, {
 	interpolate,
 } from "react-native-reanimated";
 import { useLocalSearchParams, router } from "expo-router";
-import { supabase } from "../src/services/supabase/auth.js";
-import { useAuth } from "../src/lib/AuthProvider.js";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button, Field, Logo, Message } from "../src/components/ui";
+import { useAuth } from "../src/lib/AuthProvider";
 import { safeNext } from "../src/lib/links";
-
-const ROSE = "#E8779A";
-const BG = "#0F0C12";
-const SURFACE = "#1A1620";
-const BORDER = "#2A2232";
-const MUTED = "#7A6880";
-const TEXT = "#F0EAF5";
+import { supabase } from "../src/services/supabase/auth";
+import { BOLD, DESK, DESK_DARK, FAINT, FONT, INK, PAPER } from "../src/theme";
 
 export default function AuthScreen() {
 	const { user, loading } = useAuth();
@@ -41,10 +25,6 @@ export default function AuthScreen() {
 	}, [user, loading, next]);
 
 	const insets = useSafeAreaInsets();
-	const { width } = useWindowDimensions();
-
-	const isWeb = Platform.OS === "web";
-	const isWide = width >= 768;
 
 	const startLogin = mode == "login";
 
@@ -53,16 +33,19 @@ export default function AuthScreen() {
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
+	const [note, setNote] = useState(null);
+	const [busy, setBusy] = useState(false);
 
 	const rotation = useSharedValue(startLogin ? 0 : 180);
-	const sliderX = useSharedValue(startLogin ? 0 : 1.6167);
+	const sliderX = useSharedValue(startLogin ? 0 : 1);
 
 	const switchMode = () => {
 		const login = !isLogin;
 
 		setIsLogin(login);
+		setNote(null);
 
-		sliderX.value = withTiming(login ? 0 : 1.6167, {
+		sliderX.value = withTiming(login ? 0 : 1, {
 			duration: 350,
 		});
 
@@ -84,7 +67,8 @@ export default function AuthScreen() {
 	const sliderStyle = useAnimatedStyle(() => ({
 		transform: [
 			{
-				translateX: interpolate(sliderX.value, [0, 1], [0, 130]),
+				// Slides by its own width, so it fits any screen.
+				translateX: `${sliderX.value * 100}%`,
 			},
 		],
 	}));
@@ -120,349 +104,141 @@ export default function AuthScreen() {
 	});
 
 	const signIn = async () => {
-		const { error } = await supabase.auth.signInWithPassword({
-			email,
-			password,
-		});
-
-		if (error) {
-			alert(error.message);
-		}
+		if (busy) return;
+		setBusy(true);
+		setNote(null);
+		const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+		setBusy(false);
+		if (error) setNote(error.message);
 	};
 
 	const signUp = async () => {
+		if (busy) return;
+		if (!name.trim()) return setNote("Enter your name.");
+		setBusy(true);
+		setNote(null);
 		const { data, error } = await supabase.auth.signUp({
-			email,
+			email: email.trim(),
 			password,
-			options: {
-				data: {
-					name,
-				},
-			},
+			options: { data: { name: name.trim() } },
 		});
-
-		if (error) {
-			alert(error.message);
-			return;
-		}
-
+		setBusy(false);
+		if (error) setNote(error.message);
 		// With email confirmation on, Supabase doesn't sign you in yet.
-		if (!data.session) {
-			alert("Account created. Open the link we emailed you, then log in.");
-		}
+		else if (!data.session) setNote("Account created. Open the link we emailed you, then log in.");
 	};
 
-	if (loading) {
-		return (
-			<View style={{ flex: 1, backgroundColor: BG, alignItems: "center", justifyContent: "center" }}>
-				<Text style={{ color: TEXT, fontSize: 18, fontWeight: "600" }}>
-					Loading...
-				</Text>
-			</View>
-		);
-	}
+	if (loading) return <Message>Loading…</Message>;
+
+	const joining = next.startsWith("/join/");
+	const problem = note && (
+		<Text style={styles.note} aria-live="polite">
+			{note}
+		</Text>
+	);
+	const emailField = (
+		<Field
+			label="Email"
+			placeholder="you@example.com"
+			value={email}
+			onChangeText={setEmail}
+			autoCapitalize="none"
+			autoComplete="email"
+			keyboardType="email-address"
+		/>
+	);
 
 	const loginForm = (
-		<View>
+		<View style={styles.form}>
 			<Text style={styles.title}>Welcome back</Text>
-			<Text style={styles.subtitle}>Sign in to continue collaborating.</Text>
-
-			<View style={styles.field}>
-				<Text style={styles.label}>Email</Text>
-				<TextInput
-					style={styles.input}
-					placeholder="you@example.com"
-					placeholderTextColor={MUTED}
-					value={email}
-					onChangeText={setEmail}
-					autoCapitalize="none"
-					autoComplete="email"
-					keyboardType="email-address"
-				/>
-			</View>
-
-			<View style={styles.field}>
-				<Text style={styles.label}>Password</Text>
-				<TextInput
-					style={styles.input}
-					placeholder="Password"
-					placeholderTextColor={MUTED}
-					secureTextEntry
-					value={password}
-					onChangeText={setPassword}
-				/>
-			</View>
-
-			<Pressable style={styles.primaryButton} onPress={signIn}>
-				<Text style={styles.primaryButtonText}>Log In</Text>
-			</Pressable>
+			<Text style={styles.subtitle}>{joining ? "Sign in to join the drawing." : "Sign in to see your drawings."}</Text>
+			{emailField}
+			<Field
+				label="Password"
+				placeholder="Password"
+				secureTextEntry
+				autoComplete="current-password"
+				value={password}
+				onChangeText={setPassword}
+				onSubmitEditing={signIn}
+			/>
+			{isLogin && problem}
+			<Button title={busy ? "Logging in…" : "Log in"} onPress={signIn} disabled={busy} style={{ marginTop: 6 }} />
 		</View>
 	);
 
 	const signupForm = (
-		<View>
+		<View style={styles.form}>
 			<Text style={styles.title}>Create account</Text>
-			<Text style={styles.subtitle}>
-				Start drawing with friends and save your work.
-			</Text>
-
-			<View style={styles.field}>
-				<Text style={styles.label}>Name</Text>
-				<TextInput
-					style={styles.input}
-					placeholder="Your name"
-					placeholderTextColor={MUTED}
-					value={name}
-					onChangeText={setName}
-				/>
-			</View>
-
-			<View style={styles.field}>
-				<Text style={styles.label}>Email</Text>
-				<TextInput
-					style={styles.input}
-					placeholder="you@example.com"
-					placeholderTextColor={MUTED}
-					value={email}
-					onChangeText={setEmail}
-					autoCapitalize="none"
-					autoComplete="email"
-					keyboardType="email-address"
-				/>
-			</View>
-
-			<View style={styles.field}>
-				<Text style={styles.label}>Password</Text>
-				<TextInput
-					style={styles.input}
-					placeholder="Create password"
-					placeholderTextColor={MUTED}
-					secureTextEntry
-					value={password}
-					onChangeText={setPassword}
-				/>
-			</View>
-
-			<Pressable style={styles.primaryButton} onPress={signUp}>
-				<Text style={styles.primaryButtonText}>Create Account</Text>
-			</Pressable>
+			<Text style={styles.subtitle}>{joining ? "You need an account to join the drawing." : "Start drawing with friends and save your work."}</Text>
+			<Field label="Name" placeholder="Your name" value={name} onChangeText={setName} maxLength={24} autoComplete="name" />
+			{emailField}
+			<Field
+				label="Password"
+				placeholder="At least 6 characters"
+				secureTextEntry
+				autoComplete="new-password"
+				value={password}
+				onChangeText={setPassword}
+				onSubmitEditing={signUp}
+			/>
+			{!isLogin && problem}
+			<Button title={busy ? "Creating account…" : "Create account"} onPress={signUp} disabled={busy} style={{ marginTop: 6 }} />
 		</View>
 	);
-
-	const content = (
-		<View style={styles.inner}>
-			<Link href="/" asChild>
-				<Pressable style={styles.backBtn}>
-					<Text style={styles.backText}>← Home</Text>
-				</Pressable>
-			</Link>
-
-			<View style={styles.toggle}>
-				<Animated.View style={[styles.slider, sliderStyle]} />
-
-				<Pressable style={styles.tab} onPress={() => isLogin || switchMode()}>
-					<Text style={[styles.tabText, isLogin && styles.activeTabText]}>
-						Login
-					</Text>
-				</Pressable>
-
-				<Pressable style={styles.tab} onPress={() => !isLogin || switchMode()}>
-					<Text style={[styles.tabText, !isLogin && styles.activeTabText]}>
-						Sign Up
-					</Text>
-				</Pressable>
-			</View>
-
-			<View style={styles.cardContainer}>
-				<Animated.View
-					pointerEvents={isLogin ? "auto" : "none"}
-					style={[styles.card, loginStyle]}
-				>
-					{loginForm}
-				</Animated.View>
-
-				<Animated.View
-					pointerEvents={!isLogin ? "auto" : "none"}
-					style={[styles.card, signupStyle]}
-				>
-					{signupForm}
-				</Animated.View>
-			</View>
-		</View>
-	);
-
-	if (isWeb && isWide) {
-		return (
-			<View style={styles.root}>
-				<View style={styles.webWrap}>
-					<View style={styles.webCard}>{content}</View>
-				</View>
-			</View>
-		);
-	}
 
 	return (
-		<KeyboardAvoidingView
-			style={styles.root}
-			behavior={Platform.OS === "ios" ? "padding" : undefined}
-		>
-			<StatusBar barStyle="light-content" />
-			<View
-				style={[
-					styles.mobileWrap,
-					{
-						paddingTop: insets.top + 16,
-						paddingBottom: insets.bottom + 24,
-					},
-				]}
+		<KeyboardAvoidingView style={{ flex: 1, backgroundColor: DESK }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+			<ScrollView
+				keyboardShouldPersistTaps="handled"
+				contentContainerStyle={[styles.page, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}
 			>
-				{content}
-			</View>
+				<View style={styles.column}>
+					<View style={{ alignSelf: "flex-start" }}>
+						<Logo onPress={() => router.replace("/")} />
+					</View>
+
+					<View style={styles.toggle}>
+						<Animated.View style={[styles.slider, sliderStyle]} />
+						<Pressable accessibilityRole="button" style={styles.tab} onPress={() => isLogin || switchMode()}>
+							<Text style={styles.tabText}>Login</Text>
+						</Pressable>
+						<Pressable accessibilityRole="button" style={styles.tab} onPress={() => !isLogin || switchMode()}>
+							<Text style={styles.tabText}>Sign up</Text>
+						</Pressable>
+					</View>
+
+					<View style={styles.cards}>
+						<Animated.View
+							aria-hidden={!isLogin}
+							style={[styles.card, loginStyle, { pointerEvents: isLogin ? "auto" : "none" }]}
+						>
+							{loginForm}
+						</Animated.View>
+						<Animated.View
+							aria-hidden={isLogin}
+							style={[styles.card, signupStyle, { pointerEvents: isLogin ? "none" : "auto" }]}
+						>
+							{signupForm}
+						</Animated.View>
+					</View>
+				</View>
+			</ScrollView>
 		</KeyboardAvoidingView>
 	);
 }
 
 const styles = StyleSheet.create({
-	root: {
-		flex: 1,
-		backgroundColor: BG,
-	},
-
-	webWrap: {
-		flex: 1,
-		justifyContent: "center",
-		alignItems: "center",
-		padding: 40,
-	},
-
-	webCard: {
-		width: "100%",
-		maxWidth: 520,
-		backgroundColor: SURFACE,
-		borderRadius: 24,
-		borderWidth: 1,
-		borderColor: BORDER,
-		padding: 40,
-	},
-
-	mobileWrap: {
-		flex: 1,
-		paddingHorizontal: 24,
-	},
-
-	inner: {
-		flex: 1,
-		justifyContent: "center",
-	},
-
-	backBtn: {
-		alignSelf: "flex-start",
-		width: 50,
-	},
-	backText: {
-		color: MUTED,
-		fontSize: 15,
-		fontWeight: "600",
-		marginBottom: 24,
-	},
-
-	toggle: {
-		flexDirection: "row",
-		backgroundColor: BG,
-		borderRadius: 12,
-		borderWidth: 1,
-		borderColor: BORDER,
-		padding: 4,
-		marginBottom: 28,
-	},
-
-	tab: {
-		flex: 1,
-		paddingVertical: 12,
-		alignItems: "center",
-		borderRadius: 8,
-	},
-
-	activeTab: {
-		backgroundColor: ROSE,
-	},
-
-	tabText: {
-		color: MUTED,
-		fontWeight: "700",
-	},
-
-	activeTabText: {
-		color: "#fff",
-	},
-
-	cardContainer: {
-		height: 450,
-		position: "relative",
-	},
-
-	card: {
-		width: "100%",
-		backfaceVisibility: "hidden",
-	},
-
-	title: {
-		fontSize: 34,
-		fontWeight: "800",
-		color: TEXT,
-		marginBottom: 8,
-	},
-
-	subtitle: {
-		fontSize: 15,
-		color: MUTED,
-		lineHeight: 22,
-		marginBottom: 24,
-	},
-
-	field: {
-		marginBottom: 16,
-	},
-
-	label: {
-		color: MUTED,
-		fontSize: 13,
-		fontWeight: "700",
-		marginBottom: 8,
-		textTransform: "uppercase",
-	},
-
-	input: {
-		backgroundColor: BG,
-		borderWidth: 1,
-		borderColor: BORDER,
-		borderRadius: 12,
-		paddingHorizontal: 16,
-		paddingVertical: 14,
-		color: TEXT,
-		fontSize: 16,
-	},
-
-	primaryButton: {
-		backgroundColor: ROSE,
-		borderRadius: 12,
-		paddingVertical: 16,
-		alignItems: "center",
-		marginTop: 8,
-	},
-
-	primaryButtonText: {
-		color: "#fff",
-		fontWeight: "700",
-		fontSize: 16,
-	},
-	slider: {
-		position: "absolute",
-		top: 4,
-		bottom: 4,
-		left: 4,
-		width: "50%",
-		backgroundColor: ROSE,
-		borderRadius: 8,
-	},
+	page: { flexGrow: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
+	column: { width: "100%", maxWidth: 440, gap: 22 },
+	toggle: { flexDirection: "row", backgroundColor: DESK_DARK, borderRadius: 26, padding: 4 },
+	slider: { position: "absolute", top: 4, bottom: 4, left: 4, right: "50%", backgroundColor: PAPER, borderRadius: 22 },
+	tab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center" },
+	tabText: { fontFamily: BOLD, fontSize: 16, color: INK },
+	cards: { minHeight: 560 },
+	card: { width: "100%", backgroundColor: PAPER, borderRadius: 6, padding: 28 },
+	form: { gap: 18 },
+	title: { fontFamily: BOLD, fontSize: 34, lineHeight: 42, color: INK },
+	subtitle: { fontFamily: FONT, fontSize: 16, lineHeight: 23, color: FAINT, marginTop: -12 },
+	note: { fontFamily: BOLD, fontSize: 15, lineHeight: 22, color: "#B3123F" },
 });

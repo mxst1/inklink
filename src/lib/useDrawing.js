@@ -147,6 +147,8 @@ export function useDrawing(drawingId, user) {
 					const next = {
 						...payload,
 						points: old ? [...old.points, ...payload.points] : payload.points,
+						name: String(payload.name ?? "").slice(0, 24),
+						user_id: String(payload.user_id ?? ""),
 						at: Date.now(),
 					};
 					return isStroke(next) ? { ...all, [payload.id]: next } : all;
@@ -219,9 +221,14 @@ export function useDrawing(drawingId, user) {
 		const s = sending.current;
 		if (s.id !== stroke.id) Object.assign(s, { id: stroke.id, from: 0, at: now });
 		if (now - s.at < SEND_EVERY || s.from >= stroke.points.length) return;
-		send("points", { ...stroke, points: stroke.points.slice(s.from) });
+		send("points", { ...stroke, user_id: userId, name, points: stroke.points.slice(s.from) });
 		s.from = stroke.points.length;
 		s.at = now;
+	}, [userId, name]);
+
+	/** Call when a stroke is dropped, e.g. a second finger landed to zoom. */
+	const cancel = useCallback((stroke) => {
+		if (sending.current.id === stroke.id && sending.current.from) send("undo", { id: stroke.id });
 	}, []);
 
 	const finish = useCallback(
@@ -259,6 +266,7 @@ export function useDrawing(drawingId, user) {
 		canUndo: strokes.some((s) => s.user_id === userId),
 		newId,
 		drawLive,
+		cancel,
 		finish,
 		undo,
 		remove,

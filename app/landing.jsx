@@ -1,309 +1,101 @@
-import { Link } from "expo-router";
-import {
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
-    StatusBar,
-    Platform,
-    useWindowDimensions,
-} from "react-native";
+import { useMemo, useState } from "react";
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Markers from "../src/components/Markers";
+import Sheet from "../src/components/Sheet";
+import { Button, Logo } from "../src/components/ui";
+import { useDoodles } from "../src/lib/useDoodles";
+import { BOLD, DESK, FONT, INK, PAPER } from "../src/theme";
 
-const ROSE = "#E8779A";
-const ROSE_DARK = "#C45578";
-const BG = "#0F0C12";
-const SURFACE = "#1A1620";
-const BORDER = "#2A2232";
-const MUTED = "#7A6880";
-const TEXT = "#F0EAF5";
+const SIZES = [6, 14, 30];
+let count = 0;
+const newId = () => `me-${++count}`;
 
-export default function landing() {
-    const insets = useSafeAreaInsets();
-    const { width } = useWindowDimensions();
-    const isWeb = Platform.OS === "web";
-    const isWide = width >= 768;
+export default function Landing() {
+	const insets = useSafeAreaInsets();
+	const { width, height } = useWindowDimensions();
+	const wide = width >= 900;
+	const sheet = Math.floor(wide ? Math.min(width * 0.5, height - 170, 760) : Math.min(width - 32, height * 0.46));
 
-    return (
-        <View style={styles.root}>
-            {!isWeb && <StatusBar barStyle="light-content" />}
+	const { done, live } = useDoodles();
+	const [mine, setMine] = useState([]);
+	const [color, setColor] = useState("#7C6AFB");
+	const [size, setSize] = useState(1);
+	const [eraser, setEraser] = useState(false);
+	const strokes = useMemo(() => [...done, ...mine], [done, mine]);
 
-            {/* ── Web wide: split layout ── */}
-            {isWeb && isWide ? (
-                <View style={styles.webWide}>
-                    {/* Left — branding */}
-                    <View style={styles.webLeft}>
-                        <View style={styles.logoRow}>
-                            <View style={styles.logoMark}>
-                                <Text style={styles.logoEmoji}>✏️</Text>
-                            </View>
-                            <Text style={styles.appName}>InkLink</Text>
-                        </View>
-                        <Text style={styles.headlineWide}>
-                            Draw with{"\n"}your friends.
-                        </Text>
-                        <Text style={styles.bodyWide}>
-                            Share a link. Everyone joins the same canvas and draws together,
-                            live.
-                        </Text>
-                    </View>
+	return (
+		<ScrollView
+			style={{ backgroundColor: DESK }}
+			contentContainerStyle={[
+				styles.page,
+				wide && styles.pageWide,
+				{ paddingTop: insets.top + (wide ? 24 : 14), paddingBottom: insets.bottom + 24 },
+			]}
+		>
+			<View style={[styles.words, wide && styles.wordsWide]}>
+				<Logo />
+				<Text style={[styles.headline, wide && { fontSize: Math.min(92, width * 0.065), lineHeight: Math.min(94, width * 0.067) }]}>
+					Draw with your friends.
+				</Text>
+				{wide && <Pitch />}
+			</View>
+			<View style={{ gap: 12 }}>
+				<Sheet
+					width={sheet}
+					height={sheet}
+					zoom={false}
+					strokes={strokes}
+					live={live}
+					isEraser={eraser}
+					pen={{
+						color: eraser ? PAPER : color,
+						width: SIZES[size] * (eraser ? 2.5 : 1),
+						newId,
+						onDraw: () => {},
+						onFinish: (s) => setMine((all) => [...all, s]),
+					}}
+				/>
+				<Markers
+					color={color}
+					onColor={(c) => {
+						setColor(c);
+						setEraser(false);
+					}}
+					eraser={eraser}
+					onEraser={() => setEraser(true)}
+					size={size}
+					onSize={() => setSize((s) => (s + 1) % SIZES.length)}
+					canUndo={mine.length > 0}
+					onUndo={() => setMine((all) => all.slice(0, -1))}
+				/>
+			</View>
+			{!wide && <Pitch />}
+		</ScrollView>
+	);
+}
 
-                    {/* Right — actions card */}
-                    <View style={styles.webRight}>
-                        <View style={styles.webCard}>
-                            <Text style={styles.cardTitle}>Get started</Text>
-                            <Text style={styles.cardSub}>
-                                Free to use, no credit card needed.
-                            </Text>
-                            <View style={styles.cardActions}>
-                                <Link href="/auth?mode=signup" asChild>
-                                    <Pressable
-                                        style={({ pressed }) => [
-                                            styles.btnPrimary,
-                                            pressed && styles.pressed,
-                                        ]}
-                                    >
-                                        <Text style={styles.btnPrimaryText}>Create account</Text>
-                                    </Pressable>
-                                </Link>
-                                <Link href="/auth?mode=login" asChild>
-                                    <Pressable
-                                        style={({ pressed }) => [
-                                            styles.btnSecondary,
-                                            pressed && styles.pressed,
-                                        ]}
-                                    >
-                                        <Text style={styles.btnSecondaryText}>Sign in</Text>
-                                    </Pressable>
-                                </Link>
-                                <View style={styles.dividerRow}>
-                                    <View style={styles.dividerLine} />
-                                    <Text style={styles.dividerText}>or</Text>
-                                    <View style={styles.dividerLine} />
-                                </View>
-                                <Link href="/create" asChild>
-                                    <Pressable
-                                        style={({ pressed }) => [
-                                            styles.btnGhost,
-                                            pressed && styles.pressed,
-                                        ]}
-                                    >
-                                        <Text style={styles.btnGhostText}>Jump straight in →</Text>
-                                    </Pressable>
-                                </Link>
-                            </View>
-                        </View>
-                    </View>
-                </View>
-            ) : (
-                /* ── Mobile / web narrow: stacked layout ── */
-                <View
-                    style={[
-                        styles.stack,
-                        {
-                            paddingTop: isWeb ? 48 : insets.top + 20,
-                            paddingBottom: isWeb ? 48 : insets.bottom + 24,
-                        },
-                    ]}
-                >
-                    <View style={styles.logoRow}>
-                        <View style={styles.logoMark}>
-                            <Text style={styles.logoEmoji}>✏️</Text>
-                        </View>
-                        <Text style={styles.appName}>InkLink</Text>
-                    </View>
-
-                    <View style={styles.middle}>
-                        <Text style={styles.headline}>Draw with{"\n"}your friends.</Text>
-                        <Text style={styles.body}>
-                            Share a link. Everyone joins the same canvas and draws together,
-                            live.
-                        </Text>
-                    </View>
-
-                    <View style={styles.actions}>
-                        <Link href="/auth?mode=signup" asChild>
-                            <Pressable
-                                style={({ pressed }) => [
-                                    styles.btnPrimary,
-                                    pressed && styles.pressed,
-                                ]}
-                            >
-                                <Text style={styles.btnPrimaryText}>Create account</Text>
-                            </Pressable>
-                        </Link>
-                        <Link href="/auth?mode=login" asChild>
-                            <Pressable
-                                style={({ pressed }) => [
-                                    styles.btnSecondary,
-                                    pressed && styles.pressed,
-                                ]}
-                            >
-                                <Text style={styles.btnSecondaryText}>Sign in</Text>
-                            </Pressable>
-                        </Link>
-                        <Link href="/create" asChild>
-                            <Pressable
-                                style={({ pressed }) => [
-                                    styles.btnGhost,
-                                    pressed && styles.pressed,
-                                ]}
-                            >
-                                <Text style={styles.btnGhostText}>Jump straight in →</Text>
-                            </Pressable>
-                        </Link>
-                    </View>
-                </View>
-            )}
-        </View>
-    );
+function Pitch() {
+	return (
+		<View style={{ gap: 20, alignSelf: "stretch" }}>
+			<Text style={styles.body}>
+				Share a link and everyone draws on the same canvas, live. You can try the markers without an account.
+			</Text>
+			<View style={styles.buttons}>
+				<Button title="Create account" onPress={() => router.push("/auth?mode=signup")} />
+				<Button title="Sign in" kind="outline" onPress={() => router.push("/auth?mode=login")} />
+			</View>
+		</View>
+	);
 }
 
 const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: BG,
-    },
-
-    // ── Web wide ──────────────────────────────
-    webWide: {
-        flex: 1,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        paddingHorizontal: 80,
-        gap: 80,
-    },
-    webLeft: {
-        flex: 1,
-        maxWidth: 480,
-        gap: 24,
-    },
-    headlineWide: {
-        fontSize: 64,
-        fontWeight: "800",
-        color: TEXT,
-        letterSpacing: -2.5,
-        lineHeight: 72,
-    },
-    bodyWide: {
-        fontSize: 18,
-        color: MUTED,
-        lineHeight: 28,
-    },
-    webRight: {
-        width: 360,
-    },
-    webCard: {
-        backgroundColor: SURFACE,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: BORDER,
-        padding: 32,
-        gap: 8,
-    },
-    cardTitle: {
-        fontSize: 20,
-        fontWeight: "700",
-        color: TEXT,
-        marginBottom: 2,
-    },
-    cardSub: {
-        fontSize: 14,
-        color: MUTED,
-        marginBottom: 12,
-    },
-    cardActions: { gap: 10 },
-    dividerRow: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        marginVertical: 2,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: BORDER,
-    },
-    dividerText: {
-        fontSize: 13,
-        color: MUTED,
-    },
-
-    // ── Mobile / narrow ───────────────────────
-    stack: {
-        flex: 1,
-        paddingHorizontal: 28,
-        justifyContent: "space-between",
-    },
-    middle: { gap: 16 },
-    headline: {
-        fontSize: 52,
-        fontWeight: "800",
-        color: TEXT,
-        letterSpacing: -2,
-        lineHeight: 58,
-    },
-    body: {
-        fontSize: 16,
-        color: MUTED,
-        lineHeight: 26,
-    },
-    actions: { gap: 10 },
-
-    // ── Shared ────────────────────────────────
-    logoRow: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-    },
-    logoMark: {
-        width: 36,
-        height: 36,
-        borderRadius: 10,
-        backgroundColor: ROSE,
-        justifyContent: "center",
-        alignItems: "center",
-    },
-    logoEmoji: { fontSize: 18 },
-    appName: {
-        fontSize: 18,
-        fontWeight: "700",
-        color: TEXT,
-        letterSpacing: -0.3,
-    },
-    btnPrimary: {
-        backgroundColor: ROSE,
-        borderRadius: 12,
-        paddingVertical: 16,
-        alignItems: "center",
-    },
-    btnPrimaryText: {
-        color: "#fff",
-        fontSize: 15,
-        fontWeight: "700",
-    },
-    btnSecondary: {
-        backgroundColor: "transparent",
-        borderRadius: 12,
-        paddingVertical: 16,
-        alignItems: "center",
-        borderWidth: 1,
-        borderColor: BORDER,
-    },
-    btnSecondaryText: {
-        color: TEXT,
-        fontSize: 15,
-        fontWeight: "600",
-    },
-    btnGhost: {
-        paddingVertical: 12,
-        alignItems: "center",
-    },
-    btnGhostText: {
-        color: ROSE_DARK,
-        fontSize: 14,
-        fontWeight: "500",
-    },
-    pressed: { opacity: 0.65 },
+	page: { flexGrow: 1, alignItems: "center", gap: 16, paddingHorizontal: 16 },
+	pageWide: { flexDirection: "row", justifyContent: "center", gap: 64, paddingHorizontal: 48 },
+	words: { alignSelf: "stretch", gap: 8 },
+	wordsWide: { alignSelf: "center", flexShrink: 1, maxWidth: 520, gap: 26 },
+	headline: { fontFamily: BOLD, fontSize: 38, lineHeight: 42, color: INK },
+	body: { fontFamily: FONT, fontSize: 19, lineHeight: 28, color: INK, maxWidth: 440 },
+	buttons: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
 });

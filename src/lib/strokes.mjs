@@ -5,14 +5,6 @@ export const PAPER = "#F5F0FF";
 // In the app, points are flat: [x, y, x, y, ...]. This is the most one stroke can have.
 export const MAX_NUMBERS = 4000;
 
-const clamp = (n) => Math.min(CANVAS, Math.max(0, n));
-const round = (n) => Math.round(n * 10) / 10;
-
-export function toCanvas(x, y, size) {
-	const scale = CANVAS / size;
-	return [round(clamp(x * scale)), round(clamp(y * scale))];
-}
-
 // Skip points too close to the last one to be seen.
 export function farEnough(points, x, y, gap = 3) {
 	const dx = x - points[points.length - 2];
@@ -77,4 +69,22 @@ export function tracePath(path, points) {
 		path[curve](x, y, (x + nextX) / 2, (y + nextY) / 2);
 	}
 	path.lineTo(points[points.length - 2] + 0.01, points[points.length - 1]);
+}
+
+/** Scale and offset that make a drawing fill a preview, whatever its size. */
+export function fit(strokes, width, height) {
+	let [x1, y1, x2, y2] = [CANVAS, CANVAS, 0, 0];
+	for (const s of strokes)
+		for (let i = 0; i < s.points.length; i += 2) {
+			x1 = Math.min(x1, s.points[i]);
+			x2 = Math.max(x2, s.points[i]);
+			y1 = Math.min(y1, s.points[i + 1]);
+			y2 = Math.max(y2, s.points[i + 1]);
+		}
+	// Lines can run off the edge of the paper, but only the paper is shown.
+	[x1, y1, x2, y2] = [x1, y1, x2, y2].map((n) => Math.min(CANVAS, Math.max(0, n)));
+	const room = 50;
+	// A lone dot shouldn't be blown up to fill the whole card.
+	const scale = Math.min(width / Math.max(300, x2 - x1 + room * 2), height / Math.max(300, y2 - y1 + room * 2));
+	return { scale, x: width / 2 - ((x1 + x2) / 2) * scale, y: height / 2 - ((y1 + y2) / 2) * scale };
 }
